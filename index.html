@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>GPS Watch</title>
+<style>
+  :root{
+    --bg:#0b1220; --card:#131c2e; --line:#243049; --txt:#e8eefc; --dim:#8fa0c0;
+    --good:#1fa85a; --warn:#e6a100; --poor:#e8590c; --lost:#d62828; --idle:#3a4560;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  body{padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));max-width:640px;margin:0 auto}
+  header{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+  h1{font-size:18px;margin:0;letter-spacing:.5px}
+  #net{font-size:12px;padding:3px 8px;border-radius:99px;background:var(--card);color:var(--dim);border:1px solid var(--line)}
+  #status{border-radius:16px;padding:18px 16px;text-align:center;background:var(--idle);transition:background .3s}
+  #status .big{font-size:40px;font-weight:800;letter-spacing:1px}
+  #status .sub{font-size:16px;margin-top:4px;min-height:44px}
+  #status.lv0{background:var(--good)}
+  #status.lv1{background:var(--warn);color:#1a1200}
+  #status.lv2{background:var(--poor)}
+  #status.lv3{background:var(--lost);animation:flash .7s steps(1) infinite}
+  #status.acq{background:#2c5aa0}
+  @keyframes flash{50%{background:#5a0f0f}}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+  .m{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+  .m .l{font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.6px}
+  .m .v{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
+  .m .v small{font-size:13px;font-weight:500;color:var(--dim)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:10px 0}
+  .card h2{font-size:13px;color:var(--dim);text-transform:uppercase;letter-spacing:.6px;margin:0 0 6px;font-weight:600}
+  canvas{width:100%;height:110px;display:block}
+  #dr{display:none;border-color:var(--poor)}
+  .pos{font-variant-numeric:tabular-nums;font-size:15px}
+  .row{display:flex;gap:8px;margin:10px 0}
+  button{flex:1;font:inherit;font-weight:700;padding:14px;border-radius:12px;border:0;background:#2d6cdf;color:#fff;cursor:pointer}
+  button.sec{background:var(--card);border:1px solid var(--line);color:var(--txt);font-weight:600}
+  button.stop{background:#7a1f1f}
+  button:disabled{opacity:.4}
+  details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:10px 0}
+  summary{cursor:pointer;font-weight:600}
+  .set{display:grid;grid-template-columns:1fr 84px;gap:6px 10px;align-items:center;margin-top:10px;font-size:14px}
+  .set input[type=number]{width:100%;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--txt);font:inherit}
+  .set label.chk{grid-column:1/-1;display:flex;gap:8px;align-items:center}
+  #log{font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums;max-height:150px;overflow:auto}
+  #log div{padding:2px 0;border-bottom:1px solid var(--line)}
+  .note{font-size:12px;color:var(--dim)}
+  #msg{color:#ffb4b4;font-size:14px;margin:6px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>GPS WATCH</h1>
+  <span id="net">online</span>
+</header>
+
+<div id="status"><div class="big" id="sBig">READY</div><div class="sub" id="sSub">Tap Start to begin monitoring</div></div>
+<div id="msg"></div>
+
+<div class="grid">
+  <div class="m"><div class="l">Accuracy</div><div class="v"><span id="vAcc">–</span> <small>m</small></div></div>
+  <div class="m"><div class="l">Last fix</div><div class="v"><span id="vAge">–</span> <small>s ago</small></div></div>
+  <div class="m"><div class="l">Ground speed</div><div class="v"><span id="vSpd">–</span> <small>kt</small></div></div>
+  <div class="m"><div class="l">Track</div><div class="v"><span id="vHdg">–</span> <small>°T</small></div></div>
+  <div class="m"><div class="l">GPS altitude</div><div class="v"><span id="vAlt">–</span> <small>ft</small></div></div>
+  <div class="m"><div class="l">Fixes / errors</div><div class="v"><span id="vCnt">0</span><small> / </small><span id="vErr">0</span></div></div>
+</div>
+
+<div class="card"><h2>Accuracy, last 5 minutes</h2><canvas id="chart"></canvas></div>
+
+<div class="card"><h2>Last known position</h2><div class="pos" id="pos">–</div></div>
+
+<div class="card" id="dr"><h2>Estimated position (dead reckoning)</h2>
+  <div class="pos" id="drPos">–</div>
+  <div class="note" id="drNote"></div>
+</div>
+
+<div class="row">
+  <button id="btnStart">Start</button>
+  <button id="btnStop" class="stop" style="display:none">Stop</button>
+  <button id="btnTest" class="sec">Test alerts</button>
+</div>
+
+<details>
+  <summary>Alert settings</summary>
+  <div class="set">
+    <span>Warn: accuracy worse than (m)</span><input type="number" data-k="warnAcc" min="5">
+    <span>Poor: accuracy worse than (m)</span><input type="number" data-k="poorAcc" min="10">
+    <span>Warn: no fix for (s)</span><input type="number" data-k="warnGap" min="2">
+    <span>Poor: no fix for (s)</span><input type="number" data-k="poorGap" min="3">
+    <span>Lost: no fix for (s)</span><input type="number" data-k="lostGap" min="5">
+    <span>Allow initial lock (s)</span><input type="number" data-k="acquire" min="10">
+    <label class="chk"><input type="checkbox" data-k="sound"> Warning tones</label>
+    <label class="chk"><input type="checkbox" data-k="speech"> Spoken warnings</label>
+    <label class="chk"><input type="checkbox" data-k="vibrate"> Vibration</label>
+  </div>
+</details>
+
+<div class="card"><h2>Event log</h2><div id="log"><div>No events yet</div></div></div>
+
+<div class="row">
+  <button id="btnGpx" class="sec" disabled>Export track (GPX)</button>
+</div>
+
+<p class="note">
+  Advisory aid only. Not certified avionics and not a substitute for navigation, lookout and proper
+  flight planning. Browsers cannot see satellite counts or signal strength, so this watches what the
+  device reports: horizontal accuracy, how worsening it is trending, and how long since the last fix.
+  Keep the app in the foreground with the screen on (a wake lock is requested), and test tones/volume
+  with your headset on the ground before flying.
+</p>
+
+<script src="app.js"></script>
+</body>
+</html>
